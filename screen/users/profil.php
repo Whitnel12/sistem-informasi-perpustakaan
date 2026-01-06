@@ -31,7 +31,7 @@ $success = '';
 
 // Fetch current user data
 $user = [];
-if ($stmt = $mysqli->prepare('SELECT id_user, username, nama_lengkap, status, nim, jkel, no_hp, alamat FROM users WHERE id_user = ?')) {
+if ($stmt = $mysqli->prepare('SELECT id_user, username, nama_lengkap, nim, jkel, no_hp, alamat FROM users WHERE id_user = ?')) {
   $stmt->bind_param('i', $userId);
   if ($stmt->execute()) {
     $res = $stmt->get_result();
@@ -51,11 +51,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
   $nama = trim($_POST['nama_lengkap'] ?? '');
   $jkel = trim($_POST['jkel'] ?? '');
   $alamat = trim($_POST['alamat'] ?? '');
-  $status = trim($_POST['status'] ?? '');
   $no_hp = trim($_POST['no_hp'] ?? '');
 
   // Validate
-  $allowedStatus = ['aktif', 'nonaktif'];
   $allowedJkel = ['pria', 'wanita'];
 
   if ($nama === '') {
@@ -70,8 +68,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     $error = 'Alamat maksimal 100 karakter.';
   } elseif ($jkel !== '' && !in_array($jkel, $allowedJkel, true)) {
     $error = 'Jenis kelamin tidak valid.';
-  } elseif ($status !== '' && !in_array($status, $allowedStatus, true)) {
-    $error = 'Status tidak valid.';
   }
 
   if ($error === '') {
@@ -80,16 +76,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
     $params = [];
     $types = '';
 
-    // Always allow updating nama_lengkap and status (these exist in base schema)
+    // Always allow updating nama_lengkap
     $updates[] = 'nama_lengkap = ?';
     $params[] = $nama;
     $types .= 's';
-
-    if ($status !== '') {
-      $updates[] = 'status = ?';
-      $params[] = $status;
-      $types .= 's';
-    }
 
     if (column_exists($mysqli, 'users', 'nim')) {
       $updates[] = 'nim = ?';
@@ -123,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
       if ($stmt->execute()) {
         $success = 'Profil berhasil diperbarui.';
         // Refresh $user data
-        if ($stmt2 = $mysqli->prepare('SELECT id_user, username, nama_lengkap, status, nim, jkel, no_hp, alamat FROM users WHERE id_user = ?')) {
+        if ($stmt2 = $mysqli->prepare('SELECT id_user, username, nama_lengkap, nim, jkel, no_hp, alamat FROM users WHERE id_user = ?')) {
           $stmt2->bind_param('i', $userId);
           if ($stmt2->execute()) {
             $res2 = $stmt2->get_result();
@@ -149,7 +139,6 @@ $nimVal = htmlspecialchars($user['nim'] ?? '');
 $namaVal = htmlspecialchars($user['nama_lengkap'] ?? '');
 $jkelVal = htmlspecialchars($user['jkel'] ?? '');
 $alamatVal = htmlspecialchars($user['alamat'] ?? '');
-$statusVal = htmlspecialchars($user['status'] ?? 'aktif');
 $noHpVal = htmlspecialchars($user['no_hp'] ?? '');
 
 ob_start();
@@ -193,9 +182,7 @@ ob_start();
         <div class="d-flex justify-content-between py-2 border-bottom">
           <span class="text-muted">Jenis Kelamin</span><strong><?php echo $jkelVal ?: '-'; ?></strong>
         </div>
-        <div class="d-flex justify-content-between py-2 border-bottom">
-          <span class="text-muted">Status</span><strong><?php echo $statusVal ?: '-'; ?></strong>
-        </div>
+
         <div class="d-flex justify-content-between py-2">
           <span class="text-muted">No HP</span><strong><?php echo $noHpVal ?: '-'; ?></strong>
         </div>
@@ -236,15 +223,7 @@ ob_start();
           </div>
         </div>
 
-        <div class="col-md-6">
-          <label class="form-label">Status</label>
-          <select name="status" class="form-select">
-            <option value="">-- Pilih Status --</option>
-            <option value="aktif" <?php echo ($statusVal === 'aktif') ? 'selected' : ''; ?>>Aktif</option>
-            <option value="nonaktif" <?php echo ($statusVal === 'nonaktif') ? 'selected' : ''; ?>>Nonaktif
-            </option>
-          </select>
-        </div>
+
 
         <div class="col-12">
           <label class="form-label">Alamat</label>

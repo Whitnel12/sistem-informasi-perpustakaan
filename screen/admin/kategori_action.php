@@ -92,14 +92,27 @@ if ($action === 'delete') {
     if ($id <= 0) {
         $error = 'ID kategori tidak valid.';
     } else {
-        $stmt = $mysqli->prepare('DELETE FROM kategori WHERE id_kategori = ?');
-        $stmt->bind_param('i', $id);
-        if ($stmt->execute()) {
-            $success = 'Kategori berhasil dihapus.';
+        // Prevent deleting kategori if any buku reference it
+        $stmtChk = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM buku WHERE id_kategori = ?');
+        $stmtChk->bind_param('i', $id);
+        $stmtChk->execute();
+        $resChk = $stmtChk->get_result();
+        $cnt = 0;
+        if ($resChk && $row = $resChk->fetch_assoc()) $cnt = (int)$row['cnt'];
+        $stmtChk->close();
+
+        if ($cnt > 0) {
+            $error = 'Tidak dapat menghapus kategori ini karena masih dipakai oleh ' . $cnt . ' buku.';
         } else {
-            $error = 'Gagal menghapus kategori: ' . $stmt->error;
+            $stmt = $mysqli->prepare('DELETE FROM kategori WHERE id_kategori = ?');
+            $stmt->bind_param('i', $id);
+            if ($stmt->execute()) {
+                $success = 'Kategori berhasil dihapus.';
+            } else {
+                $error = 'Gagal menghapus kategori: ' . $stmt->error;
+            }
+            $stmt->close();
         }
-        $stmt->close();
     }
 }
 

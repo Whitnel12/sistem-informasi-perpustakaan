@@ -120,14 +120,27 @@ if ($action === 'delete') {
     if ($id <= 0) {
         $error = 'ID penerbit tidak valid.';
     } else {
-        $stmt = $mysqli->prepare('DELETE FROM penerbit WHERE id_penerbit = ?');
-        $stmt->bind_param('i', $id);
-        if ($stmt->execute()) {
-            $success = 'Penerbit berhasil dihapus.';
+        // Prevent deleting penerbit if any buku reference it
+        $stmtChk = $mysqli->prepare('SELECT COUNT(*) AS cnt FROM buku WHERE id_penerbit = ?');
+        $stmtChk->bind_param('i', $id);
+        $stmtChk->execute();
+        $resChk = $stmtChk->get_result();
+        $cnt = 0;
+        if ($resChk && $row = $resChk->fetch_assoc()) $cnt = (int)$row['cnt'];
+        $stmtChk->close();
+
+        if ($cnt > 0) {
+            $error = 'Tidak dapat menghapus penerbit ini karena masih dipakai oleh ' . $cnt . ' buku.';
         } else {
-            $error = 'Gagal menghapus penerbit: ' . $stmt->error;
+            $stmt = $mysqli->prepare('DELETE FROM penerbit WHERE id_penerbit = ?');
+            $stmt->bind_param('i', $id);
+            if ($stmt->execute()) {
+                $success = 'Penerbit berhasil dihapus.';
+            } else {
+                $error = 'Gagal menghapus penerbit: ' . $stmt->error;
+            }
+            $stmt->close();
         }
-        $stmt->close();
     }
 }
 

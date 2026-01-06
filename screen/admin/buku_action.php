@@ -68,6 +68,32 @@ function validate_book(array $d): ?string
     return null;
 }
 
+function penerbit_exists(mysqli $mysqli, int $id): bool
+{
+    if ($id <= 0) return false;
+    $stmt = $mysqli->prepare('SELECT 1 FROM penerbit WHERE id_penerbit = ? LIMIT 1');
+    if (!$stmt) return false;
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $exists = ($res && $res->num_rows > 0);
+    $stmt->close();
+    return $exists;
+}
+
+function kategori_exists(mysqli $mysqli, int $id): bool
+{
+    if ($id <= 0) return false;
+    $stmt = $mysqli->prepare('SELECT 1 FROM kategori WHERE id_kategori = ? LIMIT 1');
+    if (!$stmt) return false;
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $exists = ($res && $res->num_rows > 0);
+    $stmt->close();
+    return $exists;
+}
+
 function upload_cover(?array $file): array
 {
     if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
@@ -120,24 +146,31 @@ if ($action === 'add') {
     if ($msg = validate_book($data)) {
         $error = $msg;
     } else {
-        [$coverPath, $uploadErr] = upload_cover($_FILES['gambar'] ?? null);
-        if ($uploadErr) {
-            $error = $uploadErr;
+        // validate penerbit & kategori exist
+        if (!kategori_exists($mysqli, $data['id_kategori'])) {
+            $error = 'Kategori tidak ditemukan.';
+        } elseif (!penerbit_exists($mysqli, $data['id_penerbit'])) {
+            $error = 'Penerbit tidak ditemukan.';
         } else {
-            $sql = 'INSERT INTO buku (judul, isbn, halaman, jumlah, tahun_terbit, sinopsis, penulis, id_kategori, id_penerbit, gambar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-            $stmt = $mysqli->prepare($sql);
-            $hal = ($data['halaman'] !== '') ? intval($data['halaman']) : null;
-            $jum = ($data['jumlah'] !== '') ? intval($data['jumlah']) : 0;
-            $thn = ($data['tahun_terbit'] !== '') ? intval($data['tahun_terbit']) : null;
-            $stmt->bind_param('ssiiissiis', $data['judul'], $data['isbn'], $hal, $jum, $thn, $data['sinopsis'], $data['penulis'], $data['id_kategori'], $data['id_penerbit'], $coverPath);
-            if ($stmt->execute()) {
-                $success = 'Buku berhasil ditambahkan.';
+            [$coverPath, $uploadErr] = upload_cover($_FILES['gambar'] ?? null);
+            if ($uploadErr) {
+                $error = $uploadErr;
             } else {
-                $error = 'Gagal menambahkan buku: ' . $stmt->error;
-                // cleanup uploaded image
-                if ($coverPath) @unlink(realpath(__DIR__ . '/../../') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $coverPath));
+                $sql = 'INSERT INTO buku (judul, isbn, halaman, jumlah, tahun_terbit, sinopsis, penulis, id_kategori, id_penerbit, gambar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                $stmt = $mysqli->prepare($sql);
+                $hal = ($data['halaman'] !== '') ? intval($data['halaman']) : null;
+                $jum = ($data['jumlah'] !== '') ? intval($data['jumlah']) : 0;
+                $thn = ($data['tahun_terbit'] !== '') ? intval($data['tahun_terbit']) : null;
+                $stmt->bind_param('ssiiissiis', $data['judul'], $data['isbn'], $hal, $jum, $thn, $data['sinopsis'], $data['penulis'], $data['id_kategori'], $data['id_penerbit'], $coverPath);
+                if ($stmt->execute()) {
+                    $success = 'Buku berhasil ditambahkan.';
+                } else {
+                    $error = 'Gagal menambahkan buku: ' . $stmt->error;
+                    // cleanup uploaded image
+                    if ($coverPath) @unlink(realpath(__DIR__ . '/../../') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $coverPath));
+                }
+                $stmt->close();
             }
-            $stmt->close();
         }
     }
 }
@@ -162,36 +195,43 @@ if ($action === 'edit') {
         if ($msg = validate_book($data)) {
             $error = $msg;
         } else {
-            // get current cover
-            $stmt0 = $mysqli->prepare("SELECT gambar FROM buku WHERE $pk = ? LIMIT 1");
-            $stmt0->bind_param('i', $id);
-            $stmt0->execute();
-            $res0 = $stmt0->get_result();
-            $row0 = $res0 ? $res0->fetch_assoc() : null;
-            $oldCover = $row0['gambar'] ?? null;
-            $stmt0->close();
-
-            [$newCover, $uploadErr] = upload_cover($_FILES['gambar'] ?? null);
-            if ($uploadErr) {
-                $error = $uploadErr;
+            // validate kategori & penerbit exist
+            if (!kategori_exists($mysqli, $data['id_kategori'])) {
+                $error = 'Kategori tidak ditemukan.';
+            } elseif (!penerbit_exists($mysqli, $data['id_penerbit'])) {
+                $error = 'Penerbit tidak ditemukan.';
             } else {
-                $coverToSave = $newCover ?? $oldCover;
-                $sql = "UPDATE buku SET judul = ?, isbn = ?, halaman = ?, jumlah = ?, tahun_terbit = ?, sinopsis = ?, penulis = ?, id_kategori = ?, id_penerbit = ?, gambar = ? WHERE $pk = ?";
-                $stmt = $mysqli->prepare($sql);
-                $hal = ($data['halaman'] !== '') ? intval($data['halaman']) : null;
-                $jum = ($data['jumlah'] !== '') ? intval($data['jumlah']) : 0;
-                $thn = ($data['tahun_terbit'] !== '') ? intval($data['tahun_terbit']) : null;
-                $stmt->bind_param('ssiiissiisi', $data['judul'], $data['isbn'], $hal, $jum, $thn, $data['sinopsis'], $data['penulis'], $data['id_kategori'], $data['id_penerbit'], $coverToSave, $id);
-                if ($stmt->execute()) {
-                    $success = 'Buku berhasil diperbarui.';
-                    if ($newCover && $oldCover && $oldCover !== $newCover) {
-                        @unlink(realpath(__DIR__ . '/../../') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $oldCover));
-                    }
+                // get current cover
+                $stmt0 = $mysqli->prepare("SELECT gambar FROM buku WHERE $pk = ? LIMIT 1");
+                $stmt0->bind_param('i', $id);
+                $stmt0->execute();
+                $res0 = $stmt0->get_result();
+                $row0 = $res0 ? $res0->fetch_assoc() : null;
+                $oldCover = $row0['gambar'] ?? null;
+                $stmt0->close();
+
+                [$newCover, $uploadErr] = upload_cover($_FILES['gambar'] ?? null);
+                if ($uploadErr) {
+                    $error = $uploadErr;
                 } else {
-                    $error = 'Gagal memperbarui buku: ' . $stmt->error;
-                    if ($newCover) @unlink(realpath(__DIR__ . '/../../') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $newCover));
+                    $coverToSave = $newCover ?? $oldCover;
+                    $sql = "UPDATE buku SET judul = ?, isbn = ?, halaman = ?, jumlah = ?, tahun_terbit = ?, sinopsis = ?, penulis = ?, id_kategori = ?, id_penerbit = ?, gambar = ? WHERE $pk = ?";
+                    $stmt = $mysqli->prepare($sql);
+                    $hal = ($data['halaman'] !== '') ? intval($data['halaman']) : null;
+                    $jum = ($data['jumlah'] !== '') ? intval($data['jumlah']) : 0;
+                    $thn = ($data['tahun_terbit'] !== '') ? intval($data['tahun_terbit']) : null;
+                    $stmt->bind_param('ssiiissiisi', $data['judul'], $data['isbn'], $hal, $jum, $thn, $data['sinopsis'], $data['penulis'], $data['id_kategori'], $data['id_penerbit'], $coverToSave, $id);
+                    if ($stmt->execute()) {
+                        $success = 'Buku berhasil diperbarui.';
+                        if ($newCover && $oldCover && $oldCover !== $newCover) {
+                            @unlink(realpath(__DIR__ . '/../../') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $oldCover));
+                        }
+                    } else {
+                        $error = 'Gagal memperbarui buku: ' . $stmt->error;
+                        if ($newCover) @unlink(realpath(__DIR__ . '/../../') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $newCover));
+                    }
+                    $stmt->close();
                 }
-                $stmt->close();
             }
         }
     }

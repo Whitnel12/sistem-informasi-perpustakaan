@@ -56,6 +56,88 @@ ensureColumn($mysqli, 'buku', 'gambar VARCHAR(255)');
 ensureColumn($mysqli, 'buku', 'created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
 ensureColumn($mysqli, 'buku', 'updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
 
+// Ensure foreign key constraint from buku.id_penerbit -> penerbit.id_penerbit
+// Adds index if missing and then adds a FK with safe ON DELETE behavior.
+$fkCheckSql = "SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE "
+    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'buku' "
+    . "AND COLUMN_NAME = 'id_penerbit' AND REFERENCED_TABLE_NAME = 'penerbit'";
+$fkRes = $mysqli->query($fkCheckSql);
+$existingFk = null;
+if ($fkRes && $fkRes->num_rows > 0) {
+    $row = $fkRes->fetch_assoc();
+    $existingFk = $row['CONSTRAINT_NAME'] ?? null;
+}
+
+// Clean up any existing buku.id_penerbit values that don't reference penerbit
+// (prevent FK creation from failing due to orphaned values)
+$mysqli->query("UPDATE buku b LEFT JOIN penerbit p ON b.id_penerbit = p.id_penerbit SET b.id_penerbit = NULL WHERE b.id_penerbit IS NOT NULL AND p.id_penerbit IS NULL");
+
+// Ensure index exists
+$idxRes = $mysqli->query("SHOW INDEX FROM `buku` WHERE Column_name = 'id_penerbit'");
+if (!($idxRes && $idxRes->num_rows > 0)) {
+    try {
+        $mysqli->query("ALTER TABLE `buku` ADD INDEX (`id_penerbit`)");
+    } catch (mysqli_sql_exception $e) {
+        // ignore index creation errors
+    }
+}
+
+// If an existing FK exists, drop it (we'll recreate with ON DELETE RESTRICT)
+if ($existingFk) {
+    try {
+        $safeName = $mysqli->real_escape_string($existingFk);
+        $mysqli->query("ALTER TABLE `buku` DROP FOREIGN KEY `" . $safeName . "`");
+    } catch (mysqli_sql_exception $e) {
+        // ignore drop errors
+    }
+}
+
+// Add FK with ON DELETE RESTRICT to prevent removing penerbit while referenced
+try {
+    $mysqli->query("ALTER TABLE `buku` ADD CONSTRAINT `fk_buku_penerbit` FOREIGN KEY (`id_penerbit`) REFERENCES `penerbit`(`id_penerbit`) ON DELETE RESTRICT ON UPDATE CASCADE");
+} catch (mysqli_sql_exception $e) {
+    // If FK addition fails, don't throw fatal — leave schema as-is.
+}
+
+// --- Ensure foreign key constraint from buku.id_kategori -> kategori.id_kategori
+$fkCheckSql2 = "SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE "
+    . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'buku' "
+    . "AND COLUMN_NAME = 'id_kategori' AND REFERENCED_TABLE_NAME = 'kategori'";
+$fkRes2 = $mysqli->query($fkCheckSql2);
+$existingFk2 = null;
+if ($fkRes2 && $fkRes2->num_rows > 0) {
+    $row2 = $fkRes2->fetch_assoc();
+    $existingFk2 = $row2['CONSTRAINT_NAME'] ?? null;
+}
+
+// Clean up orphaned kategori references
+$mysqli->query("UPDATE buku b LEFT JOIN kategori k ON b.id_kategori = k.id_kategori SET b.id_kategori = NULL WHERE b.id_kategori IS NOT NULL AND k.id_kategori IS NULL");
+
+// Ensure index exists for id_kategori
+$idxRes2 = $mysqli->query("SHOW INDEX FROM `buku` WHERE Column_name = 'id_kategori'");
+if (!($idxRes2 && $idxRes2->num_rows > 0)) {
+    try {
+        $mysqli->query("ALTER TABLE `buku` ADD INDEX (`id_kategori`)");
+    } catch (mysqli_sql_exception $e) {
+        // ignore
+    }
+}
+
+// Drop existing FK if present then recreate with RESTRICT
+if ($existingFk2) {
+    try {
+        $safeName2 = $mysqli->real_escape_string($existingFk2);
+        $mysqli->query("ALTER TABLE `buku` DROP FOREIGN KEY `" . $safeName2 . "`");
+    } catch (mysqli_sql_exception $e) {
+        // ignore
+    }
+}
+try {
+    $mysqli->query("ALTER TABLE `buku` ADD CONSTRAINT `fk_buku_kategori` FOREIGN KEY (`id_kategori`) REFERENCES `kategori`(`id_kategori`) ON DELETE RESTRICT ON UPDATE CASCADE");
+} catch (mysqli_sql_exception $e) {
+    // ignore
+}
+
 // Helper: detect PK column name (id or id_buku)
 function buku_pk_col(mysqli $mysqli): string
 {

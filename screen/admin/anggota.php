@@ -12,10 +12,9 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
 
 $success = $_GET['success'] ?? '';
 $error = $_GET['error'] ?? '';
-// Fetch users
+// Fetch users (exclude admin accounts from member list)
 $members = [];
-if ($stmt = $mysqli->prepare('SELECT id_user, username, nama_lengkap, role, status, tanggal_input, nim, jkel, no_hp,
-alamat FROM users ORDER BY tanggal_input DESC, id_user DESC')) {
+if ($stmt = $mysqli->prepare("SELECT id_user, username, nama_lengkap, role, status, tanggal_input, nim, jkel, no_hp, alamat FROM users WHERE role <> 'admin' ORDER BY tanggal_input DESC, id_user DESC")) {
     if ($stmt->execute()) {
         $res = $stmt->get_result();
         while ($row = $res->fetch_assoc()) {
